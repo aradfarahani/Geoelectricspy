@@ -38,8 +38,8 @@ for use in other tools, and visualize them.
   rainbow.
 - **Interactive web viewer.** A static web app (`web/`) that shows the 3D
   structure in the browser: the volume between the levels is interpolated
-  and rendered as a **solid 3D body** draped on the topography, with a
-  cutaway slice at any depth, the ground surface and the stations. Other
+  and rendered as a **solid 3D body** draped on the topography, outlined
+  with dark block edges, plus the ground surface and the stations. Other
   people can view your exported models online or load their own
   `model.json` files.
 - **CLI and library.** Everything works from the terminal
@@ -130,9 +130,8 @@ Generated from the synthetic demo dataset (`examples/demo.py`):
 
 `web/` contains a static web app that displays 3D resistivity structures
 in the browser: the space between the measured levels is interpolated and
-shown as a **solid 3D body** draped under the topography, a depth slider
-cuts through the solid at any depth (interpolating continuously between
-the modeled levels), and the ground surface and station positions are
+shown as a **solid 3D body** draped under the topography, with dark edges
+outlining the block, and the ground surface and station positions are
 overlaid.
 
 ![Web viewer](web/preview.png)
