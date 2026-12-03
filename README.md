@@ -136,7 +136,14 @@ modeled levels, the ground surface, and the station positions.
 
 **Viewing your own data:**
 
-1. Export a model to the viewer's JSON format:
+1. Easiest: open the viewer and use **Input your own data (CSV / XLSX)**.
+   Drop a station table (columns `X`, `Y`, optional `Z`, and depth columns
+   like `10m`, `46.4m`) or a simple `x,y,value` table. It is interpolated
+   in the browser (Delaunay linear, masked to the convex hull of the
+   stations) and shown immediately — the file is read locally and never
+   uploaded anywhere.
+
+2. Or export a model with the CLI and load the resulting JSON:
 
    ```bash
    geoelectricspy export-web my_survey.xlsx -o model.json \
@@ -147,8 +154,6 @@ modeled levels, the ground surface, and the station positions.
        --stations soundings.dat --depth 10 --name "My map"
    ```
 
-2. Open `web/index.html` (or the hosted viewer) and use
-   **Load your own model.json** — the file never leaves the browser.
    Any exported model can also be added to the archive manifest
    (`--manifest web/datasets.json` registers it in the dropdown).
 
