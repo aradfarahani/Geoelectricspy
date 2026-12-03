@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -90,6 +92,39 @@ def test_info_runs(demo_file, capsys):
     output = capsys.readouterr().out
     assert "stations:" in output
     assert "depth levels:" in output
+
+
+def test_export_web_json_and_manifest(demo_file, tmp_path):
+    out = tmp_path / "web" / "models" / "demo.json"
+    manifest = tmp_path / "web" / "datasets.json"
+    code = main(
+        [
+            "export-web", str(demo_file), "-o", str(out),
+            "--shape", "15,15", "--nz", "10",
+            "--name", "Demo basin", "--description", "synthetic test",
+            "--synthetic", "--manifest", str(manifest),
+        ]
+    )
+    assert code == 0
+    payload = json.loads(out.read_text())
+    assert payload["meta"]["name"] == "Demo basin"
+    assert payload["meta"]["synthetic"] is True
+    assert len(payload["resistivity"]) == 15
+    assert len(payload["depth"]) == 10
+    entries = json.loads(manifest.read_text())
+    assert entries[0]["name"] == "Demo basin"
+    assert entries[0]["file"] == "models/demo.json"
+
+
+def test_export_web_depth_methods(demo_file, tmp_path):
+    for method in ("loglinear", "linear", "pchip"):
+        out = tmp_path / f"model-{method}.json"
+        code = main(
+            ["export-web", str(demo_file), "-o", str(out),
+             "--shape", "12,12", "--nz", "8", "--depth-method", method]
+        )
+        assert code == 0
+        assert json.loads(out.read_text())["resistivity"][0][0] == [None] * 8
 
 
 def test_missing_file_reports_error(tmp_path):

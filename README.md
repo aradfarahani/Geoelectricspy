@@ -20,7 +20,8 @@ for use in other tools, and visualize them.
   interpolated in log-depth space so you can query **any depth between the
   measured levels**, not just the ones in the file.
 - **Full 3D volumes.** Resample the draped model to an arbitrary depth grid
-  (`model.volume(nz=40)`).
+  (`model.volume(nz=40)`), with `linear`, `loglinear` (geometric) or `pchip`
+  depth interpolation between the measured levels — tomography style.
 - **Sensible bad-data handling.** NaN and non-positive values (negative
   flags are common in raw field data) are excluded per level, without
   deleting stations from the other levels — the original script shrank the
@@ -31,10 +32,15 @@ for use in other tools, and visualize them.
 - **Visualization.** 3D slice views with the ground surface, map views with
   station locations and topography contours, vertical cross-sections that
   follow the terrain, and 1D depth profiles.
+- **Interactive web viewer.** A static web app (`web/`) that shows the 3D
+  structure in the browser: a tomographic stack of draped depth slices, a
+  continuously interpolated highlight slice, the ground surface and the
+  stations. Other people can view your exported models online or load their
+  own `model.json` files.
 - **CLI and library.** Everything works from the terminal
   (`geoelectricspy ...`) or from Python (`import geoelectricspy`).
-- **Tested.** 42 pytest tests cover interpolation exactness, topography
-  draping, depth interpolation, exports and the CLI.
+- **Tested.** 52 pytest tests cover interpolation exactness, topography
+  draping, depth interpolation, exports, the web export and the CLI.
 
 ## Installation
 
@@ -63,6 +69,9 @@ geoelectricspy interpolate demo_data.xlsx -o volume.nc --shape 120,120 --nz 40
 geoelectricspy plot demo_data.xlsx --kind slices --log -o slices.png
 geoelectricspy plot demo_data.xlsx --kind map --depth 46.4 --log -o map.png
 geoelectricspy plot demo_data.xlsx --kind section --section-x 5500 --log -o section.png
+
+# 5. Model for the interactive web viewer
+geoelectricspy export-web demo_data.xlsx -o model.json --name "My basin" --synthetic
 ```
 
 ## Quickstart (Python)
@@ -112,15 +121,57 @@ Generated from the synthetic demo dataset (`examples/demo.py`):
 > `geoelectricspy demo` only to try and test the package. Use your own
 > survey file for real results; the repository does not ship field data.
 
+## Interactive web viewer
+
+`web/` contains a static web app that displays 3D resistivity structures
+in the browser: a **tomographic stack of draped depth slices** under the
+topography, a depth slider that interpolates continuously between the
+modeled levels, the ground surface, and the station positions.
+
+![Web viewer](web/preview.png)
+
+**Viewing your own data:**
+
+1. Export a model to the viewer's JSON format:
+
+   ```bash
+   geoelectricspy export-web my_survey.xlsx -o model.json \
+       --name "My survey" --description "..."
+   ```
+
+2. Open `web/index.html` (or the hosted viewer) and use
+   **Load your own model.json** — the file never leaves the browser.
+   Any exported model can also be added to the archive manifest
+   (`--manifest web/datasets.json` registers it in the dropdown).
+
+**Running the viewer locally:**
+
+```bash
+cd web
+python -m http.server 8000      # then open http://localhost:8000/
+```
+
+The viewer is a single static page (plotly.js from CDN). Host the `web/`
+folder anywhere — GitHub Pages, a lab server, or Qoder Sites — and share
+the link; other people can browse the archive and upload their own models.
+A specific model can be linked directly with
+`index.html?model=models/demo.json`.
+
+The bundled archive dataset (`web/models/demo.json`) is the synthetic demo
+basin, clearly labelled as such in the viewer.
+
 ## CLI reference
 
 ```
 geoelectricspy demo -o FILE [--stations N] [--seed N]
 geoelectricspy info DATA [--x X --y Y --elevation Z] [--depth-columns a,b]
 geoelectricspy interpolate DATA -o OUT [--shape NX,NY] [--method METHOD]
-    [--radius R] [--no-clip] [--nz N]
+    [--radius R] [--no-clip] [--nz N] [--depth-method linear|loglinear|pchip]
 geoelectricspy plot DATA [--kind slices|map|section] [--depth D]
     [--section-x X | --section-y Y] [--log] [--cmap NAME] [-o FIG] [--dpi N]
+geoelectricspy export-web DATA -o MODEL.json [--shape NX,NY] [--nz N]
+    [--depth-method M] [--name NAME] [--description TEXT]
+    [--synthetic] [--manifest web/datasets.json]
 ```
 
 ## Running the tests

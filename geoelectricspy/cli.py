@@ -133,6 +133,35 @@ def cmd_interpolate(args) -> int:
     return 0
 
 
+def cmd_export_web(args) -> int:
+    from pathlib import Path
+
+    from .export import register_manifest, write_web_model
+
+    _, model = _load_model(args)
+    path = write_web_model(
+        model,
+        args.out,
+        nz=args.nz,
+        depth_method=args.depth_method,
+        name=args.name or Path(args.data).stem,
+        description=args.description,
+        source=str(Path(args.data).name),
+        synthetic=args.synthetic,
+    )
+    print(f"web model written to {path}")
+    if args.manifest:
+        entry_file = Path(path).relative_to(Path(args.manifest).parent).as_posix()
+        register_manifest(
+            args.manifest,
+            name=args.name or Path(args.data).stem,
+            file=entry_file,
+            description=args.description or "",
+        )
+        print(f"registered in {args.manifest}")
+    return 0
+
+
 def cmd_plot(args) -> int:
     import matplotlib
 
@@ -206,7 +235,29 @@ def build_parser() -> argparse.ArgumentParser:
         "--nz", type=int, default=0,
         help="if > 0, export a volume with this many depth levels instead of the measured levels",
     )
+    p_interp.add_argument(
+        "--depth-method", default="loglinear", choices=("loglinear", "linear", "pchip"),
+        help="between-layer interpolation for --nz volumes (default: loglinear)",
+    )
     p_interp.set_defaults(func=cmd_interpolate)
+
+    p_export = sub.add_parser("export-web", help="export a model as JSON for the web viewer")
+    _add_common_data_args(p_export)
+    _add_model_args(p_export)
+    p_export.add_argument("-o", "--out", required=True, help="output .json file")
+    p_export.add_argument("--nz", type=int, default=40, help="depth levels in the volume (default: 40)")
+    p_export.add_argument(
+        "--depth-method", default="loglinear", choices=("loglinear", "linear", "pchip"),
+        help="between-layer interpolation (default: loglinear)",
+    )
+    p_export.add_argument("--name", default=None, help="model name shown in the viewer")
+    p_export.add_argument("--description", default=None, help="model description")
+    p_export.add_argument("--synthetic", action="store_true", help="mark the dataset as synthetic")
+    p_export.add_argument(
+        "--manifest", default=None,
+        help="path to the viewer datasets.json manifest to register this model in",
+    )
+    p_export.set_defaults(func=cmd_export_web)
 
     p_plot = sub.add_parser("plot", help="render slices, map or section figures")
     _add_common_data_args(p_plot)

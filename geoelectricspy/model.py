@@ -11,34 +11,67 @@ from . import grid as _grid
 from .io import StationData, parse_depth
 
 
-def _interp_in_depth(profiles: np.ndarray, depths: np.ndarray, query: np.ndarray) -> np.ndarray:
-    """Interpolate per-node depth profiles in log-depth space.
+def _interp_in_depth(
+    profiles: np.ndarray,
+    depths: np.ndarray,
+    query: np.ndarray,
+    method: str = "loglinear",
+) -> np.ndarray:
+    """Interpolate per-node depth profiles between the measured levels.
 
     Parameters
     ----------
     profiles : (nx, ny, nd) resistivity at the measured depth levels.
     depths : (nd,) measured depths in metres.
     query : (nq,) target depths in metres.
+    method : "loglinear" (geometric interpolation, the resistivity default),
+        "linear" (arithmetic in depth) or "pchip" (monotone cubic in
+        log-depth, smooths kinks between levels while preserving the data
+        values and monotonicity - tomographic style).
 
     Returns
     -------
     (nx, ny, nq) array; NaN where the bracketing measured values are invalid.
     """
-    log_d = np.log(depths)
-    log_q = np.log(query)
+    if method not in ("loglinear", "linear", "pchip"):
+        raise ValueError(
+            f"unknown depth method {method!r}; choose from 'loglinear', 'linear', 'pchip'"
+        )
+    query = np.asarray(query, dtype=float)
+
+    if method == "pchip":
+        from scipy.interpolate import PchipInterpolator
+
+        log_d = np.log(depths)
+        log_profiles = np.log(profiles)
+        nx, ny, _ = profiles.shape
+        out = np.full((nx, ny, len(query)), np.nan)
+        flat = log_profiles.reshape(nx * ny, -1)
+        n_valid = np.isfinite(flat).sum(axis=1)
+        for i in np.flatnonzero(n_valid >= 2):
+            row = flat[i]
+            ok = np.isfinite(row)
+            interp = PchipInterpolator(log_d[ok], row[ok], extrapolate=False)
+            out[i // ny, i % ny, :] = np.exp(interp(np.log(query)))
+        return out
+
+    x0 = depths if method == "linear" else np.log(depths)
+    qv = query if method == "linear" else np.log(query)
     lower = np.searchsorted(depths, query, side="right") - 1
     out = np.full(profiles.shape[:2] + (len(query),), np.nan)
-    for i, (q, k) in enumerate(zip(log_q, lower)):
+    for i, (q, k) in enumerate(zip(qv, lower)):
         if k < 0 or k >= len(depths) - 1:
-            if k == len(depths) - 1 and q == log_d[-1]:
+            if k == len(depths) - 1 and q == x0[-1]:
                 out[..., i] = profiles[..., -1]
             continue
-        weight = (q - log_d[k]) / (log_d[k + 1] - log_d[k])
+        weight = (q - x0[k]) / (x0[k + 1] - x0[k])
         v0, v1 = profiles[..., k], profiles[..., k + 1]
         if weight == 0.0:
             result = v0
         elif weight == 1.0:
             result = v1
+        elif method == "linear":
+            result = (1.0 - weight) * v0 + weight * v1
         else:
             with np.errstate(divide="ignore", invalid="ignore"):
                 result = np.exp((1.0 - weight) * np.log(v0) + weight * np.log(v1))
@@ -118,12 +151,15 @@ class LayerModel:
     def _profiles(self) -> np.ndarray:
         return np.stack([self.slices[d] for d in self.depths], axis=-1)
 
-    def slice(self, depth: float | np.ndarray) -> np.ndarray:
+    def slice(
+        self, depth: float | np.ndarray, depth_method: str = "loglinear"
+    ) -> np.ndarray:
         """Resistivity at `depth` metres below the topography.
 
-        Values between measured levels are obtained by log-depth
-        interpolation of each grid node's depth profile. A scalar returns
-        (nx, ny); an array of depths returns (nx, ny, len(depth)).
+        Values between measured levels are obtained by interpolating each
+        grid node's depth profile (`depth_method`: "loglinear", "linear" or
+        "pchip"). A scalar returns (nx, ny); an array of depths returns
+        (nx, ny, len(depth)).
         """
         depths = np.atleast_1d(np.asarray(depth, dtype=float))
         if depths.min() < self.depths[0] or depths.max() > self.depths[-1]:
@@ -131,19 +167,31 @@ class LayerModel:
                 f"depth {depth} outside measured range "
                 f"[{self.depths[0]}, {self.depths[-1]}] m"
             )
-        result = _interp_in_depth(self._profiles(), self.depths, depths)
+        result = _interp_in_depth(
+            self._profiles(), self.depths, depths, method=depth_method
+        )
         return result if np.ndim(depth) else result[..., 0]
 
-    def volume(self, z_levels: np.ndarray | None = None, nz: int = 50) -> "VolumeGrid":
+    def volume(
+        self,
+        z_levels: np.ndarray | None = None,
+        nz: int = 50,
+        depth_method: str = "loglinear",
+    ) -> "VolumeGrid":
         """Full 3D volume interpolated in depth below the topography.
 
         `z_levels` are depths below the surface (default: `nz` evenly spaced
         levels between the shallowest and deepest measured level).
+        `depth_method` controls the between-layer interpolation: "loglinear"
+        (geometric), "linear" (arithmetic) or "pchip" (monotone cubic in
+        log-depth, tomographic-style smoothing between levels).
         """
         if z_levels is None:
             z_levels = np.linspace(self.depths[0], self.depths[-1], nz)
         z_levels = np.asarray(z_levels, dtype=float)
-        values = _interp_in_depth(self._profiles(), self.depths, z_levels)
+        values = _interp_in_depth(
+            self._profiles(), self.depths, z_levels, method=depth_method
+        )
         return VolumeGrid(self.grid_x, self.grid_y, z_levels, values, self.topography)
 
     def _node_table(self, depths: np.ndarray, values: np.ndarray) -> pd.DataFrame:

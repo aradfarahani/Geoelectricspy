@@ -1,0 +1,96 @@
+:root {
+  --bg: #17181c;
+  --panel: #1f2127;
+  --text: #e8eaed;
+  --muted: #9aa0a6;
+  --accent: #4fc3f7;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+body { display: flex; }
+
+#sidebar {
+  width: 300px;
+  min-width: 300px;
+  background: var(--panel);
+  border-right: 1px solid #2c2f36;
+  padding: 18px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+#sidebar header h1 { margin: 0; font-size: 1.25rem; }
+#sidebar .tagline { margin: 2px 0 0; color: var(--muted); font-size: 0.8rem; }
+
+#sidebar section { display: flex; flex-direction: column; gap: 8px; }
+
+label { font-size: 0.82rem; color: var(--muted); }
+
+select, input[type="range"] { width: 100%; }
+
+select {
+  background: #26282e;
+  color: var(--text);
+  border: 1px solid #3a3d45;
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+input[type="range"] { accent-color: var(--accent); }
+
+.upload {
+  display: inline-block;
+  text-align: center;
+  border: 1px dashed #4a4e57;
+  border-radius: 8px;
+  padding: 10px;
+  color: var(--accent);
+  cursor: pointer;
+}
+.upload input { display: none; }
+
+.row label { display: flex; justify-content: space-between; }
+.row span { color: var(--text); font-variant-numeric: tabular-nums; }
+
+.checks { display: flex; flex-direction: column; gap: 4px; }
+.checks label { color: var(--text); display: flex; align-items: center; gap: 6px; }
+.checks input { accent-color: var(--accent); }
+
+#meta { font-size: 0.8rem; }
+#meta h2 { margin: 0; font-size: 0.95rem; }
+#meta p { margin: 2px 0; color: var(--muted); }
+#meta .synthetic {
+  display: inline-block;
+  background: #7a4d00;
+  color: #ffd699;
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 0.7rem;
+}
+
+.hint { color: var(--muted); font-size: 0.75rem; margin: 0; }
+code {
+  background: #26282e;
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-size: 0.75rem;
+}
+
+#plot { flex: 1; min-width: 0; height: 100vh; }
+
+@media (max-width: 720px) {
+  body { flex-direction: column; }
+  #sidebar { width: 100%; min-width: 0; max-height: 45vh; }
+  #plot { height: 55vh; }
+}
