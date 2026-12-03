@@ -5,7 +5,12 @@ const $ = (id) => document.getElementById(id);
 const SUP = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹', '-': '⁻' };
 const superscript = (n) => String(n).split('').map((c) => SUP[c] || c).join('');
 
-const N_STACK_SLICES = 12;
+// solid-body rendering: the volume between the modeled levels is drawn as
+// densely packed draped slices; spacing is kept small enough that no gaps
+// between slices are visible
+const SOLID_MIN_SLICES = 32;
+const SOLID_MAX_SLICES = 100;
+const SOLID_SPACING_M = 2;
 
 const state = {
   data: null,
@@ -42,7 +47,7 @@ function buildModel(d) {
   const nz = d.depth.length;
   $('depth-slider').max = Math.max(1, nz - 1);
   $('depth-slider').value = (nz - 1) * 0.3;
-  $('show-stack').checked = nz !== 1; // single-level maps have no stack
+  $('show-solid').checked = nz !== 1; // single-level maps have no volume
   $('controls').hidden = false;
 
   updateMeta();
@@ -113,15 +118,25 @@ function sliceLevel(k) {
   return f.map((row) => row.map((col) => col[k]));
 }
 
-function stackDepths() {
+// display depths of the solid volume: all modeled levels (dense where the
+// data is dense, e.g. near the surface of log-spaced exports) plus a uniform
+// infill grid so the spacing never exceeds SOLID_SPACING_M beyond the levels
+function solidDepths() {
   const dz = state.data.depth;
   const span = dz[dz.length - 1] - dz[0];
-  if (span <= 0) return [dz[0]]; // single-level map: one slice only
-  const out = [];
-  for (let k = 0; k < N_STACK_SLICES; k++) {
-    out.push(dz[0] + (k / (N_STACK_SLICES - 1)) * span);
+  if (span <= 0) return [dz[0]]; // single-level map: no volume
+  const budget = Math.max(
+    SOLID_MIN_SLICES,
+    Math.min(SOLID_MAX_SLICES, dz.length + Math.round(span / SOLID_SPACING_M))
+  );
+  const nUniform = budget - dz.length;
+  const depths = new Set(dz);
+  if (nUniform > 1) {
+    for (let k = 0; k < nUniform; k++) {
+      depths.add(dz[0] + (k / (nUniform - 1)) * span);
+    }
   }
-  return out;
+  return Array.from(depths).sort((a, b) => a - b);
 }
 
 function colorbar() {
@@ -160,7 +175,6 @@ function traces() {
   const d = state.data;
   const t = [];
   const opacity = Number($('opacity-slider').value);
-  const dzSpan = d.depth[d.depth.length - 1] - d.depth[0];
 
   let topoMin = Infinity, topoMax = -Infinity;
   for (const row of d.topography) {
@@ -181,14 +195,22 @@ function traces() {
 
   const depth = depthAt($('depth-slider').value);
 
-  if ($('show-stack').checked) {
-    const stackOpacity = Math.min(0.55, opacity * 0.5);
-    for (const sd of stackDepths()) {
-      if (Math.abs(sd - depth) < dzSpan * 0.01) continue; // avoid z-fighting with highlight
+  if ($('show-solid').checked) {
+    const depths = solidDepths();
+    // keep a cutaway band free around the highlight slice (one local spacing
+    // on each side) so the inside of the solid body stays readable
+    let i = 0;
+    while (i < depths.length - 1 && depths[i + 1] < depth) i++;
+    const gap = i < depths.length - 1
+      ? depths[i + 1] - depths[i]
+      : depths[i] - depths[i - 1];
+    const cut = 2 * gap; // one local spacing on each side of the highlight
+    for (const sd of depths) {
+      if (Math.abs(sd - depth) < cut) continue;
       const slice = sliceAtDepth(sd);
       const z = d.topography.map((row) => row.map((tv) => (tv === null ? null : tv - sd)));
       t.push(surfaceTrace(`depth ${sd.toFixed(1)} m`, z, slice, {
-        showscale: false, opacity: stackOpacity,
+        showscale: false, opacity: Math.min(0.97, opacity),
       }));
     }
   }
@@ -197,7 +219,7 @@ function traces() {
     const slice = sliceAtDepth(depth);
     const z = d.topography.map((row) => row.map((tv) => (tv === null ? null : tv - depth)));
     t.push(surfaceTrace(`slice ${depth.toFixed(1)} m`, z, slice, {
-      showscale: true, colorbar: colorbar(), opacity: opacity,
+      showscale: true, colorbar: colorbar(), opacity: Math.min(1, opacity + 0.15),
     }));
   }
 
@@ -651,7 +673,7 @@ async function init() {
       state.renderTimer = setTimeout(render, 40);
     });
   }
-  for (const id of ['show-topo', 'show-slice', 'show-stack', 'show-stations']) {
+  for (const id of ['show-topo', 'show-slice', 'show-solid', 'show-stations']) {
     $(id).addEventListener('change', render);
   }
   $('log-scale').addEventListener('change', () => { setScale(); updateLabels(); render(); });
