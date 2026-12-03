@@ -157,6 +157,9 @@ the link; other people can browse the archive and upload their own models.
 A specific model can be linked directly with
 `index.html?model=models/demo.json`.
 
+**Live instance:** <https://aradfarahani.com/Geoelectricspy/> — published
+from the `gh-pages` branch (contents of `web/`).
+
 The bundled archive dataset (`web/models/demo.json`) is the synthetic demo
 basin, clearly labelled as such in the viewer.
 
