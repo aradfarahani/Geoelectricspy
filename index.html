@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Geoelectricspy — 3D resistivity viewer</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+</head>
+<body>
+<aside id="sidebar">
+  <header>
+    <h1>Geoelectricspy</h1>
+    <p class="tagline">interactive 3D resistivity archive</p>
+  </header>
+
+  <section>
+    <label for="dataset">Archive dataset</label>
+    <select id="dataset"></select>
+    <label for="localfile" class="upload">Load your own model.json
+      <input type="file" id="localfile" accept=".json,application/json">
+    </label>
+    <p class="hint">Produce a model with
+      <code>geoelectricspy export-web data.xlsx -o model.json</code></p>
+  </section>
+
+  <section id="meta"><p class="hint">no model loaded</p></section>
+
+  <section id="controls" hidden>
+    <div class="row"><label for="depth-slider">Depth slice <span id="depth-label"></span></label></div>
+    <input type="range" id="depth-slider" min="0" max="1" step="0.01" value="0">
+
+    <div class="row"><label for="exag-slider">Vertical exaggeration <span id="exag-label">3×</span></label></div>
+    <input type="range" id="exag-slider" min="1" max="10" step="0.5" value="3">
+
+    <div class="row"><label for="opacity-slider">Opacity <span id="opacity-label">0.85</span></label></div>
+    <input type="range" id="opacity-slider" min="0.1" max="1" step="0.05" value="0.85">
+
+    <div class="checks">
+      <label><input type="checkbox" id="show-topo" checked> topography</label>
+      <label><input type="checkbox" id="show-slice" checked> depth slice</label>
+      <label><input type="checkbox" id="show-stack" checked> slice stack (tomography)</label>
+      <label><input type="checkbox" id="show-stations"> stations</label>
+      <label><input type="checkbox" id="log-scale" checked> log scale</label>
+    </div>
+  </section>
+</aside>
+
+<main id="plot"></main>
+<script src="viewer.js"></script>
+</body>
+</html>

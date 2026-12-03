@@ -1,0 +1,7 @@
+[
+  {
+    "name": "Synthetic demo basin",
+    "file": "models/demo.json",
+    "description": "Synthetic demo dataset: conductive basin over a resistive basement, with a mid-depth resistive body."
+  }
+]
