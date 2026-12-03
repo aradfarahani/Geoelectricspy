@@ -79,3 +79,47 @@ def test_volume_depth_methods_agree_at_measured_levels(stations):
                 got = volume.values[..., index]
                 valid = np.isfinite(expected)
                 assert np.allclose(got[valid], expected[valid], atol=1e-9)
+
+
+def test_grid_to_web_dict_structure():
+    from geoelectricspy.export import grid_to_web_dict
+
+    x = np.array([0.0, 10.0, 20.0])
+    y = np.array([5.0, 15.0])
+    values = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
+    payload = grid_to_web_dict(
+        x, y, values, depth_m=10.0,
+        stations={"x": [0.0], "y": [5.0], "name": ["GA-01"]},
+        name="Map", description="real grid", source="grid.nc",
+    )
+    assert payload["meta"]["name"] == "Map"
+    assert payload["meta"]["synthetic"] is False
+    assert payload["meta"]["n_stations"] == 1
+    assert payload["depth"] == [10.0]
+    assert payload["measured_depths"] == [10.0]
+    assert len(payload["x"]) == 3 and len(payload["y"]) == 2
+    assert len(payload["resistivity"]) == 3
+    assert payload["resistivity"][1][0] == [3.0]
+    # no topography in the grid: flat reference plane, never invented
+    assert payload["topography"] == [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]
+    assert payload["stations"]["z"] == [0.0]
+    assert payload["stations"]["name"] == ["GA-01"]
+
+
+def test_grid_to_web_dict_shape_mismatch():
+    from geoelectricspy.export import grid_to_web_dict
+
+    with pytest.raises(ValueError, match="does not match"):
+        grid_to_web_dict([0.0, 1.0], [0.0, 1.0], np.zeros((3, 3)))
+
+
+def test_write_web_map_roundtrip(tmp_path):
+    from geoelectricspy.export import write_web_map
+
+    path = write_web_map(
+        [0.0, 1.0], [2.0, 3.0], [[10.0, 20.0], [30.0, 40.0]],
+        tmp_path / "map.json", depth_m=15.0,
+    )
+    payload = json.loads(path.read_text())
+    assert payload["depth"] == [15.0]
+    assert payload["resistivity"][0][1] == [20.0]

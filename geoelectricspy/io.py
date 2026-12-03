@@ -130,6 +130,64 @@ def load_stations(
     )
 
 
+def load_netcdf_grid(
+    path: str | Path,
+    x: str = "x",
+    y: str = "y",
+    value: str = "Apparent_Resistivity",
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Load a 2D gridded field from a netCDF file.
+
+    Returns ``(x, y, values)`` where ``values[i, j]`` is the field at
+    ``(x[i], y[j])``. Accepts both ``(len(y), len(x))`` (e.g. Surfer exports)
+    and ``(len(x), len(y))`` array orientation.
+    """
+    path = Path(path)
+
+    def read_scipy():
+        from scipy.io import netcdf_file
+
+        with netcdf_file(path, "r", mmap=False) as dataset:
+            names = set(dataset.variables.keys())
+            missing = [n for n in (x, y, value) if n not in names]
+            if missing:
+                raise KeyError(
+                    f"netCDF {path.name} has no variable(s) {missing}; "
+                    f"available: {sorted(names)}"
+                )
+            xa = np.asarray(dataset.variables[x][:], dtype=float)
+            ya = np.asarray(dataset.variables[y][:], dtype=float)
+            data = np.asarray(dataset.variables[value][:], dtype=float)
+        return xa, ya, data
+
+    try:
+        xa, ya, data = read_scipy()
+    except OSError:
+        # netCDF4/HDF5 files need xarray; scipy only reads the classic format
+        try:
+            import xarray as xr
+        except ImportError as exc:
+            raise ValueError(
+                "this netCDF file needs the optional 'netcdf' extra "
+                "(pip install xarray)"
+            ) from exc
+        with xr.open_dataset(path) as dataset:
+            xa = dataset[x].to_numpy(dtype=float)
+            ya = dataset[y].to_numpy(dtype=float)
+            data = dataset[value].to_numpy(dtype=float)
+
+    if data.shape == (len(ya), len(xa)):
+        values = data.T
+    elif data.shape == (len(xa), len(ya)):
+        values = data
+    else:
+        raise ValueError(
+            f"variable {value!r} has shape {data.shape}; expected "
+            f"({len(xa)}, {len(ya)}) or ({len(ya)}, {len(xa)})"
+        )
+    return xa, ya, values
+
+
 def save_table(frame: pd.DataFrame, path: str | Path) -> None:
     """Write a DataFrame to .csv, .xlsx or .xls, chosen by file extension."""
     path = Path(path)

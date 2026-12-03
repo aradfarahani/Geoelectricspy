@@ -29,9 +29,13 @@ for use in other tools, and visualize them.
   stations (optionally with a maximum distance from the nearest station).
 - **Exports.** Long-form CSV/Excel tables and netCDF/xarray datasets of the
   level model or the volume, ready for other software.
+- **Grid inputs.** 2D netCDF grids (e.g. Surfer exports) load directly
+  (`load_netcdf_grid`) and export to the viewer with `export-map` — no
+  CSV/XLSX involved.
 - **Visualization.** 3D slice views with the ground surface, map views with
   station locations and topography contours, vertical cross-sections that
-  follow the terrain, and 1D depth profiles.
+  follow the terrain, and 1D depth profiles. Default colormap is the classic
+  rainbow.
 - **Interactive web viewer.** A static web app (`web/`) that shows the 3D
   structure in the browser: a tomographic stack of draped depth slices, a
   continuously interpolated highlight slice, the ground surface and the
@@ -39,7 +43,7 @@ for use in other tools, and visualize them.
   own `model.json` files.
 - **CLI and library.** Everything works from the terminal
   (`geoelectricspy ...`) or from Python (`import geoelectricspy`).
-- **Tested.** 52 pytest tests cover interpolation exactness, topography
+- **Tested.** 58 pytest tests cover interpolation exactness, topography
   draping, depth interpolation, exports, the web export and the CLI.
 
 ## Installation
@@ -137,6 +141,10 @@ modeled levels, the ground surface, and the station positions.
    ```bash
    geoelectricspy export-web my_survey.xlsx -o model.json \
        --name "My survey" --description "..."
+
+   # or a 2D netCDF/Surfer grid, no CSV/XLSX involved:
+   geoelectricspy export-map resistivity.nc -o model.json \
+       --stations soundings.dat --depth 10 --name "My map"
    ```
 
 2. Open `web/index.html` (or the hosted viewer) and use
@@ -160,8 +168,10 @@ A specific model can be linked directly with
 **Live instance:** <https://aradfarahani.com/Geoelectricspy/> — published
 from the `gh-pages` branch (contents of `web/`).
 
-The bundled archive dataset (`web/models/demo.json`) is the synthetic demo
-basin, clearly labelled as such in the viewer.
+The bundled archive is `web/models/gomar.json`, the **real VES survey of
+Gomar (Iran)**: 32 soundings, apparent resistivity at AB/2 = 10 m in UTM
+zone 39N, loaded from a netCDF grid. A synthetic demo basin
+(`web/models/demo.json`) is kept as a clearly-labelled secondary dataset.
 
 ## CLI reference
 
@@ -174,6 +184,9 @@ geoelectricspy plot DATA [--kind slices|map|section] [--depth D]
     [--section-x X | --section-y Y] [--log] [--cmap NAME] [-o FIG] [--dpi N]
 geoelectricspy export-web DATA -o MODEL.json [--shape NX,NY] [--nz N]
     [--depth-method M] [--name NAME] [--description TEXT]
+    [--synthetic] [--manifest web/datasets.json]
+geoelectricspy export-map GRID.nc -o MODEL.json [--x VAR] [--y VAR] [--value VAR]
+    [--depth D] [--stations FILE] [--name NAME] [--description TEXT]
     [--synthetic] [--manifest web/datasets.json]
 ```
 

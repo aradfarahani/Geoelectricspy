@@ -80,3 +80,40 @@ def test_load_stations_unsupported_type(tmp_path):
     path.write_text("X,Y\n1,2")
     with pytest.raises(ValueError, match="unsupported file type"):
         load_stations(path)
+
+
+def test_load_netcdf_grid(tmp_path):
+    from scipy.io import netcdf_file
+
+    from geoelectricspy.io import load_netcdf_grid
+
+    path = tmp_path / "grid.nc"
+    with netcdf_file(path, "w") as handle:
+        handle.createDimension("x", 5)
+        handle.createDimension("y", 4)
+        xv = handle.createVariable("x", "d", ("x",))
+        yv = handle.createVariable("y", "d", ("y",))
+        vv = handle.createVariable("Apparent_Resistivity", "d", ("y", "x"))
+        xv[:] = np.arange(5, dtype=float)
+        yv[:] = np.arange(4, dtype=float) + 10
+        vv[:] = np.arange(20, dtype=float).reshape(4, 5)
+
+    x, y, values = load_netcdf_grid(path)
+    assert np.allclose(x, np.arange(5.0))
+    assert np.allclose(y, np.arange(4.0) + 10)
+    assert values.shape == (5, 4)  # (x, y) orientation regardless of file layout
+    assert values[3, 2] == 13.0  # file value at y=2, x=3
+
+
+def test_load_netcdf_grid_missing_variable(tmp_path):
+    from scipy.io import netcdf_file
+
+    from geoelectricspy.io import load_netcdf_grid
+
+    path = tmp_path / "grid.nc"
+    with netcdf_file(path, "w") as handle:
+        handle.createDimension("x", 3)
+        xv = handle.createVariable("x", "d", ("x",))
+        xv[:] = [0.0, 1.0, 2.0]
+    with pytest.raises(KeyError, match="no variable"):
+        load_netcdf_grid(path)

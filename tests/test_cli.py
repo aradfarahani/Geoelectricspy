@@ -130,3 +130,46 @@ def test_export_web_depth_methods(demo_file, tmp_path):
 def test_missing_file_reports_error(tmp_path):
     missing = tmp_path / "nope.xlsx"
     assert main(["info", str(missing)]) == 1
+
+
+def test_export_map_from_netcdf(tmp_path):
+    from scipy.io import netcdf_file
+
+    grid = tmp_path / "field.nc"
+    with netcdf_file(grid, "w") as handle:
+        handle.createDimension("x", 4)
+        handle.createDimension("y", 3)
+        xv = handle.createVariable("x", "d", ("x",))
+        yv = handle.createVariable("y", "d", ("y",))
+        vv = handle.createVariable("Apparent_Resistivity", "d", ("y", "x"))
+        xv[:] = [293000.0, 293100.0, 293200.0, 293300.0]
+        yv[:] = [3866000.0, 3866100.0, 3866200.0]
+        vv[:] = np.arange(12, dtype=float).reshape(3, 4)
+
+    stations_file = tmp_path / "soundings.dat"
+    stations_file.write_text(
+        "Sounding X_Utm Y_Utm Apparent_Resistivity\n"
+        "GA-01 293050 3866050 120.5\n"
+        "GA-02 293150 3866150 80.2\n"
+    )
+
+    out = tmp_path / "web" / "models" / "field.json"
+    manifest = tmp_path / "web" / "datasets.json"
+    code = main([
+        "export-map", str(grid), "-o", str(out),
+        "--stations", str(stations_file), "--depth", "10",
+        "--name", "Field map", "--description", "real survey",
+        "--manifest", str(manifest),
+    ])
+    assert code == 0
+    payload = json.loads(out.read_text())
+    assert payload["meta"]["name"] == "Field map"
+    assert payload["meta"]["n_stations"] == 2
+    assert payload["depth"] == [10.0]
+    assert len(payload["x"]) == 4 and len(payload["y"]) == 3
+    assert payload["stations"]["name"] == ["GA-01", "GA-02"]
+    assert payload["stations"]["x"] == [293050.0, 293150.0]
+    assert payload["stations"]["z"] == [0.0, 0.0]  # flat reference plane
+    entries = json.loads(manifest.read_text())
+    assert entries[0]["name"] == "Field map"
+    assert entries[0]["file"] == "models/field.json"

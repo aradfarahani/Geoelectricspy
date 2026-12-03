@@ -5,6 +5,8 @@ Subcommands:
     info          summarize a station data file
     interpolate   interpolate stations onto a grid and export the model
     plot          render slices / map / section figures
+    export-web    export a station-based model as JSON for the web viewer
+    export-map    export a 2D netCDF grid as JSON for the web viewer
 """
 
 from __future__ import annotations
@@ -162,6 +164,80 @@ def cmd_export_web(args) -> int:
     return 0
 
 
+def cmd_export_map(args) -> int:
+    from pathlib import Path
+
+    import pandas as pd
+
+    from .export import register_manifest, write_web_map
+    from .io import load_netcdf_grid
+
+    x, y, values = load_netcdf_grid(args.data, x=args.x, y=args.y, value=args.value)
+    stations = None
+    if args.stations:
+        stations = _load_station_list(args.stations)
+    path = write_web_map(
+        x,
+        y,
+        values,
+        args.out,
+        depth_m=args.depth,
+        stations=stations,
+        name=args.name or Path(args.data).stem,
+        description=args.description,
+        source=str(Path(args.data).name),
+        synthetic=args.synthetic,
+    )
+    print(f"web model written to {path}")
+    if args.manifest:
+        entry_file = Path(path).relative_to(Path(args.manifest).parent).as_posix()
+        register_manifest(
+            args.manifest,
+            name=args.name or Path(args.data).stem,
+            file=entry_file,
+            description=args.description or "",
+        )
+        print(f"registered in {args.manifest}")
+    return 0
+
+
+def _load_station_list(path: str) -> dict:
+    """Station table with auto-detected name/x/y/(z) columns for the viewer."""
+    import numpy as np
+    import pandas as pd
+
+    path_obj = Path(path)
+    if path_obj.suffix.lower() in (".xlsx", ".xls"):
+        frame = pd.read_excel(path_obj)
+    else:
+        frame = pd.read_csv(path_obj, sep=None, engine="python")
+    columns = list(frame.columns)
+
+    def find(tokens):
+        for column in columns:
+            if any(t in column.lower() for t in tokens):
+                return column
+        return None
+
+    name_col = find(("name", "sounding", "station", "id"))
+    x_col = find(("x",))
+    y_col = find(("y",))
+    z_col = find(("z", "elev"))
+    if x_col is None or y_col is None:
+        raise ValueError(
+            f"station file {path_obj.name} needs x and y columns; "
+            f"found {columns}"
+        )
+    out = {
+        "x": frame[x_col].to_numpy(dtype=float),
+        "y": frame[y_col].to_numpy(dtype=float),
+        "name": [str(v) for v in frame[name_col]] if name_col else [],
+    }
+    if z_col is not None:
+        out["z"] = pd.to_numeric(frame[z_col], errors="coerce").to_numpy(dtype=float)
+    return out
+
+
 def cmd_plot(args) -> int:
     import matplotlib
 
@@ -259,6 +335,35 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_export.set_defaults(func=cmd_export_web)
 
+    p_map = sub.add_parser(
+        "export-map", help="export a 2D netCDF grid as a model for the web viewer"
+    )
+    p_map.add_argument("data", help="netCDF file with x, y and value variables")
+    p_map.add_argument("--x", default="x", help="netCDF variable with x coordinates")
+    p_map.add_argument("--y", default="y", help="netCDF variable with y coordinates")
+    p_map.add_argument(
+        "--value", default="Apparent_Resistivity",
+        help="netCDF variable with the gridded field (default: Apparent_Resistivity)",
+    )
+    p_map.add_argument(
+        "--depth", type=float, default=10.0,
+        help="depth in metres below the surface of the map (default: 10)",
+    )
+    p_map.add_argument(
+        "--stations", default=None,
+        help="optional station table (.csv, .xlsx or whitespace-separated text) "
+        "with name/x/y columns, shown as markers in the viewer",
+    )
+    p_map.add_argument("-o", "--out", required=True, help="output .json file")
+    p_map.add_argument("--name", default=None, help="model name shown in the viewer")
+    p_map.add_argument("--description", default=None, help="model description")
+    p_map.add_argument("--synthetic", action="store_true", help="mark the dataset as synthetic")
+    p_map.add_argument(
+        "--manifest", default=None,
+        help="path to the viewer datasets.json manifest to register this model in",
+    )
+    p_map.set_defaults(func=cmd_export_map)
+
     p_plot = sub.add_parser("plot", help="render slices, map or section figures")
     _add_common_data_args(p_plot)
     _add_model_args(p_plot)
@@ -270,7 +375,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_plot.add_argument("--section-x", type=float, default=None, help="x position for kind=section")
     p_plot.add_argument("--section-y", type=float, default=None, help="y position for kind=section")
     p_plot.add_argument("-o", "--out", default=None, help="save figure to this file (png/pdf/svg)")
-    p_plot.add_argument("--cmap", default="turbo", help="colormap (default: turbo)")
+    p_plot.add_argument("--cmap", default="rainbow", help="colormap (default: rainbow)")
     p_plot.add_argument("--log", action="store_true", help="logarithmic color scale")
     p_plot.add_argument("--dpi", type=int, default=150, help="figure resolution")
     p_plot.set_defaults(func=cmd_plot)

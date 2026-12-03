@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import LogNorm, Normalize
 from scipy.spatial import cKDTree
 
-CMAP = "turbo"
+CMAP = "rainbow"
 
 
 def _data_range(model, log: bool) -> tuple[float, float]:
