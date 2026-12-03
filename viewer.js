@@ -13,6 +13,7 @@ const state = {
   useLog: true,
   lo: 0, hi: 1,
   stations: null,
+  pendingMap: null,
   renderTimer: null,
 };
 
@@ -41,7 +42,7 @@ function buildModel(d) {
   const nz = d.depth.length;
   $('depth-slider').max = Math.max(1, nz - 1);
   $('depth-slider').value = (nz - 1) * 0.3;
-  if (nz === 1) $('show-stack').checked = false; // single-level map: no stack
+  $('show-stack').checked = nz !== 1; // single-level maps have no stack
   $('controls').hidden = false;
 
   updateMeta();
@@ -299,6 +300,283 @@ function loadUrl(url) {
     });
 }
 
+// ---------------- raw data input (CSV / XLSX) ----------------
+// A station table (X, Y, optional Z, depth columns like "10m") or a simple
+// x,y,value table is interpolated in the browser and shown as a model.
+// The file is read locally only; nothing is uploaded anywhere.
+
+const DELAUNAY_URL = 'https://cdn.jsdelivr.net/npm/d3-delaunay@6.0.4/dist/d3-delaunay.min.js';
+const XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    if (document.querySelector(`script[src="${src}"]`)) return resolve();
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = () => reject(new Error('could not load ' + src));
+    document.head.appendChild(s);
+  });
+}
+
+const DEPTH_RE = /^\s*([0-9]+(?:\.[0-9]+)?)\s*m\s*$/i;
+
+function toNumber(value) {
+  const n = typeof value === 'number' ? value : parseFloat(String(value).trim());
+  return Number.isFinite(n) ? n : null;
+}
+
+function parseDelimited(text) {
+  const body = text.replace(/^\uFEFF/, '');
+  const firstLine = body.split(/\r?\n/, 1)[0] || '';
+  let delim = ',';
+  for (const d of ['\t', ';', ',']) {
+    if (firstLine.includes(d)) { delim = d; break; }
+  }
+  const rows = [];
+  let row = [], field = '', inQ = false;
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (inQ) {
+      if (c === '"') {
+        if (body[i + 1] === '"') { field += '"'; i++; } else { inQ = false; }
+      } else { field += c; }
+    } else if (c === '"') {
+      inQ = true;
+    } else if (c === delim) {
+      row.push(field); field = '';
+    } else if (c === '\n') {
+      row.push(field); rows.push(row); row = []; field = '';
+    } else if (c !== '\r') {
+      field += c;
+    }
+  }
+  if (field !== '' || row.length) { row.push(field); rows.push(row); }
+  const header = (rows.shift() || []).map((h) => String(h).trim());
+  const data = rows
+    .filter((r) => r.some((cell) => String(cell).trim() !== ''))
+    .map((r) => header.map((_, i) => String(r[i] === undefined ? '' : r[i]).trim()));
+  if (!header.length || !data.length) throw new Error('the file looks empty');
+  return { header, rows: data };
+}
+
+async function readSpreadsheet(file) {
+  await loadScript(XLSX_URL);
+  const buffer = await file.arrayBuffer();
+  const workbook = XLSX.read(buffer, { type: 'array' });
+  const sheet = workbook.Sheets[workbook.SheetNames[0]];
+  const raw = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '' });
+  const header = raw[0].map((h) => String(h).trim());
+  const rows = raw.slice(1)
+    .filter((r) => r.some((cell) => String(cell).trim() !== ''))
+    .map((r) => header.map((_, i) => (r[i] === undefined || r[i] === null ? '' : String(r[i]).trim())));
+  if (!header.length || !rows.length) throw new Error('the file looks empty');
+  return { header, rows };
+}
+
+function detectColumns(header) {
+  const norm = header.map((h) => h.toLowerCase());
+  const match = (re) => norm.findIndex((h) => re.test(h));
+  const xCol = match(/^(x|easting|east|lon|longitude)$/);
+  const yCol = match(/^(y|northing|north|lat|latitude)$/);
+  const zCol = match(/^(z|elev|elevation)$/);
+  const nameCol = match(/^(name|station|sounding|id)$/);
+  const valueCol = match(/resist|rho|value|apparent/);
+  const depthCols = [];
+  header.forEach((h, i) => {
+    if (i === xCol || i === yCol || i === zCol || i === valueCol) return;
+    if (DEPTH_RE.test(h)) depthCols.push(i);
+  });
+  depthCols.sort((a, b) => parseFloat(DEPTH_RE.exec(header[a])[1]) - parseFloat(DEPTH_RE.exec(header[b])[1]));
+  return { xCol, yCol, zCol, nameCol, valueCol, depthCols };
+}
+
+function extractParsed(parsed, filename) {
+  const { header, rows } = parsed;
+  const cols = detectColumns(header);
+  if (cols.xCol < 0 || cols.yCol < 0) {
+    throw new Error('columns for x and y coordinates are required (found: ' +
+      header.join(', ') + ')');
+  }
+  const x = rows.map((r) => toNumber(r[cols.xCol]));
+  const y = rows.map((r) => toNumber(r[cols.yCol]));
+  const z = cols.zCol >= 0 ? rows.map((r) => toNumber(r[cols.zCol])) : null;
+  const names = cols.nameCol >= 0 ? rows.map((r) => r[cols.nameCol]) : [];
+  const base = { x, y, z, names, filename };
+
+  if (cols.depthCols.length) {
+    const depths = cols.depthCols.map((i) => parseFloat(DEPTH_RE.exec(header[i])[1]));
+    const levels = cols.depthCols.map((i) => rows.map((r) => toNumber(r[i])));
+    return Object.assign({ kind: 'layered', depths, levels }, base);
+  }
+  if (cols.valueCol >= 0) {
+    const value = rows.map((r) => toNumber(r[cols.valueCol]));
+    return Object.assign({ kind: 'map', value }, base);
+  }
+  throw new Error('found no depth columns (like "10m") and no value column ' +
+    '(like "resistivity") — add one of them');
+}
+
+function validPoints(x, y, values) {
+  const px = [], py = [], pv = [];
+  for (let i = 0; i < x.length; i++) {
+    const v = values[i];
+    if (x[i] === null || y[i] === null || v === null || !(v > 0)) continue;
+    px.push(x[i]); py.push(y[i]); pv.push(v);
+  }
+  return { px, py, pv };
+}
+
+function triangleValue(del, xi, yi, vals) {
+  const t = del.find(xi, yi);
+  if (t < 0) return null; // outside the convex hull of the stations
+  const i0 = del.triangles[t * 3], i1 = del.triangles[t * 3 + 1], i2 = del.triangles[t * 3 + 2];
+  const p = del.points;
+  const x0 = p[i0 * 2], y0 = p[i0 * 2 + 1];
+  const x1 = p[i1 * 2], y1 = p[i1 * 2 + 1];
+  const x2 = p[i2 * 2], y2 = p[i2 * 2 + 1];
+  const denom = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2);
+  if (!(Math.abs(denom) > 1e-12)) return null;
+  const w0 = ((y1 - y2) * (xi - x2) + (x2 - x1) * (yi - y2)) / denom;
+  const w1 = ((y2 - y0) * (xi - x2) + (x0 - x2) * (yi - y2)) / denom;
+  const w2 = 1 - w0 - w1;
+  if (w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9) return null;
+  return w0 * vals[i0] + w1 * vals[i1] + w2 * vals[i2];
+}
+
+// linear interpolation on the Delaunay triangulation, masked to the convex
+// hull (like scipy griddata); falls back to nearest-neighbour for degenerate
+// point sets
+function interpolateGrid(px, py, pv, gx, gy) {
+  const points = [];
+  for (let i = 0; i < px.length; i++) points.push(px[i], py[i]);
+  let del = null;
+  try { del = d3.Delaunay.from(points); } catch (err) { del = null; }
+  const degenerate = !del || del.hull.length < 3;
+  const out = [];
+  for (let i = 0; i < gx.length; i++) {
+    const row = [];
+    for (let j = 0; j < gy.length; j++) {
+      let v;
+      if (degenerate) {
+        let best = Infinity;
+        v = null;
+        for (let k = 0; k < px.length; k++) {
+          const dx = px[k] - gx[i], dy = py[k] - gy[j];
+          const d2 = dx * dx + dy * dy;
+          if (d2 < best) { best = d2; v = pv[k]; }
+        }
+      } else {
+        v = triangleValue(del, gx[i], gy[j], pv);
+      }
+      row.push(v);
+    }
+    out.push(row);
+  }
+  return out;
+}
+
+function makeGrid(x, y) {
+  const xs = x.filter((v) => v !== null), ys = y.filter((v) => v !== null);
+  const xmin = Math.min(...xs), xmax = Math.max(...xs);
+  const ymin = Math.min(...ys), ymax = Math.max(...ys);
+  const xspan = (xmax - xmin) || 1, yspan = (ymax - ymin) || 1;
+  const margin = 0.02;
+  const nx = 80;
+  const ny = Math.max(40, Math.min(120, Math.round(nx * yspan / xspan)));
+  const gx = [], gy = [];
+  for (let i = 0; i < nx; i++) gx.push(xmin - margin * xspan + i * (xspan * (1 + 2 * margin)) / (nx - 1));
+  for (let j = 0; j < ny; j++) gy.push(ymin - margin * yspan + j * (yspan * (1 + 2 * margin)) / (ny - 1));
+  return { gx, gy, nx, ny };
+}
+
+function zeros(nx, ny) {
+  const out = [];
+  for (let i = 0; i < nx; i++) out.push(new Array(ny).fill(0));
+  return out;
+}
+
+async function buildStationModel(data) {
+  await loadScript(DELAUNAY_URL);
+  const { x, y, z, names, depths, levels, filename } = data;
+  const { gx, gy, nx, ny } = makeGrid(x, y);
+
+  let topography;
+  if (z) {
+    const { px, py, pv } = validPoints(x, y, z);
+    topography = px.length ? interpolateGrid(px, py, pv, gx, gy) : zeros(nx, ny);
+  } else {
+    topography = zeros(nx, ny);
+  }
+
+  const grids = [];
+  for (let k = 0; k < depths.length; k++) {
+    const { px, py, pv } = validPoints(x, y, levels[k]);
+    grids.push(px.length ? interpolateGrid(px, py, pv, gx, gy) : zeros(nx, ny));
+  }
+
+  const resistivity = [];
+  for (let i = 0; i < nx; i++) {
+    resistivity.push([]);
+    for (let j = 0; j < ny; j++) {
+      resistivity[i].push(grids.map((g) => g[i][j]));
+    }
+  }
+
+  const stationZ = z || x.map(() => 0);
+  buildModel({
+    meta: {
+      name: filename || 'Uploaded data',
+      description: `${x.length} stations, ${depths.length} depth levels, ` +
+        'interpolated in your browser (linear, convex-hull masked)',
+      source: filename || 'uploaded file',
+      synthetic: false,
+      created: new Date().toISOString(),
+      n_stations: x.length,
+      units: { horizontal: 'm', depth: 'm', elevation: 'm', resistivity: 'Ohm-m' },
+    },
+    x: gx, y: gy,
+    depth: depths,
+    measured_depths: depths,
+    topography: topography,
+    resistivity: resistivity,
+    stations: { x: x, y: y, z: stationZ, name: names },
+  });
+}
+
+async function buildMapModel(data, depth) {
+  await loadScript(DELAUNAY_URL);
+  const { x, y, value, names, filename } = data;
+  const { gx, gy, nx, ny } = makeGrid(x, y);
+  const { px, py, pv } = validPoints(x, y, value);
+  const grid = px.length ? interpolateGrid(px, py, pv, gx, gy) : zeros(nx, ny);
+
+  const resistivity = [];
+  for (let i = 0; i < nx; i++) {
+    resistivity.push([]);
+    for (let j = 0; j < ny; j++) resistivity[i].push([grid[i][j]]);
+  }
+
+  buildModel({
+    meta: {
+      name: filename || 'Uploaded map',
+      description: `${x.length} points shown at ${depth} m below a flat ` +
+        'reference plane, interpolated in your browser (linear, convex-hull masked)',
+      source: filename || 'uploaded file',
+      synthetic: false,
+      created: new Date().toISOString(),
+      n_stations: x.length,
+      units: { horizontal: 'm', depth: 'm', elevation: 'm', resistivity: 'Ohm-m' },
+    },
+    x: gx, y: gy,
+    depth: [depth],
+    measured_depths: [depth],
+    topography: zeros(nx, ny),
+    resistivity: resistivity,
+    stations: { x: x, y: y, z: x.map(() => 0), name: names },
+  });
+}
+
 async function init() {
   // ?model=... deep link
   const params = new URLSearchParams(location.search);
@@ -334,6 +612,36 @@ async function init() {
       catch (err) { alert(`Could not read ${file.name}: ${err.message}`); }
     };
     reader.readAsText(file);
+  });
+
+  $('rawfile').addEventListener('change', async (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+    try {
+      let parsed;
+      if (/\.(xlsx|xls)$/i.test(file.name)) parsed = await readSpreadsheet(file);
+      else parsed = parseDelimited(await file.text());
+      const extracted = extractParsed(parsed, file.name);
+      if (extracted.kind === 'map') {
+        state.pendingMap = extracted;
+        $('map-depth-form').hidden = false;
+        return;
+      }
+      await buildStationModel(extracted);
+    } catch (err) {
+      alert(`Could not read ${file.name}: ${err.message}`);
+    } finally {
+      event.target.value = '';
+    }
+  });
+
+  $('map-depth-ok').addEventListener('click', async () => {
+    if (!state.pendingMap) return;
+    const depth = Number($('map-depth').value);
+    if (!Number.isFinite(depth) || depth < 0) return;
+    await buildMapModel(state.pendingMap, depth);
+    $('map-depth-form').hidden = true;
+    state.pendingMap = null;
   });
 
   for (const id of ['depth-slider', 'exag-slider', 'opacity-slider']) {

@@ -17,12 +17,23 @@
   <section>
     <label for="dataset">Archive dataset</label>
     <select id="dataset"></select>
-    <label for="localfile" class="upload">Load your own model.json
+    <label for="localfile" class="upload">Load a model.json
       <input type="file" id="localfile" accept=".json,application/json">
     </label>
-    <p class="hint">Produce a model with
-      <code>geoelectricspy export-web data.xlsx -o model.json</code>,
-      or <code>geoelectricspy export-map grid.nc -o model.json</code> for netCDF grids</p>
+    <label for="rawfile" class="upload">Input your own data (CSV / XLSX)
+      <input type="file" id="rawfile" accept=".csv,.xlsx,.xls,text/csv,text/plain">
+    </label>
+    <div id="map-depth-form" hidden>
+      <label for="map-depth">Depth of this map (m below surface)</label>
+      <input type="number" id="map-depth" value="10" min="0" step="1">
+      <button id="map-depth-ok">Show map</button>
+    </div>
+    <p class="hint">Drop a station table (columns X, Y, optional Z and depth
+      columns like <code>10m</code>, <code>46.4m</code>) or a simple
+      <code>x,y,value</code> table. It is interpolated in your browser and
+      never leaves your computer. Models are made with
+      <code>geoelectricspy export-web data.xlsx -o model.json</code>
+      or <code>geoelectricspy export-map grid.nc -o model.json</code>.</p>
   </section>
 
   <section id="meta"><p class="hint">no model loaded</p></section>
