@@ -1,33 +1,142 @@
-# Geoelectricspy 
-[![CodeFactor](https://www.codefactor.io/repository/github/aradfarahani/geoelectricspy/badge)](https://www.codefactor.io/repository/github/aradfarahani/geoelectricspy)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.10966815.svg)](https://doi.org/10.5281/zenodo.10966815) 
- 
-![ezgif-1-3c5033177d](https://github.com/aradfarahani/Geoelectricspy/assets/90475349/9932c675-414d-449e-84cf-e7ba028f8d93)
-  
+# Geoelectricspy
 
-## Overview 
-This project presents an interactive 3D visualization of subsurface resistivity using geoelectric data. It utilizes Python and its scientific libraries to process and visualize the data across multiple depths, ranging from 1 meter to 464 meters.
+[![CodeFactor](https://www.codefactor.io/repository/github/aradfarahani/geoelectricspy/badge)](https://www.codefactor.io/repository/github/aradfarahani/geoelectricspy)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.10966815.svg)](https://doi.org/10.5281/zenodo.10966815)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+A Python package for 3D geoelectric data processing: interpolate station
+measurements onto regular grids, build resistivity models whose layers follow
+the **topography** instead of floating at arbitrary heights, export the results
+for use in other tools, and visualize them.
 
 ## Features
-- Data manipulation with `pandas` 
-- Numerical operations with `numpy`
-- 3D plotting with `matplotlib`
-- Cubic interpolation with `scipy`
-  
-## Usage 
-Load the data from an Excel file and run the script to generate the 3D visualization. The interactive plot allows for rotation and zooming to explore different layers of resistivity.
-## Data
-The data is stored in ‘processed-data.xlsx’, which contains the X, Y coordinates and resistivity values for various depth
-## Visualization
-The 3D plot is generated using matplotlib and mpl_toolkits.mplot3d. Each layer’s resistivity is interpolated and visualized with a color map to represent different resistivity levels.
-## Contributing
-Contributions to improve the visualization or extend the capabilities of this project are welcome. Please fork the repository and submit a pull request.
-## License
-This project is open-sourced under the MIT License.
-## Contact
-For any queries or discussions regarding the project, feel free to reach out.
+
+- **Topography-draped layers.** Every depth level is interpreted as metres
+  below the ground surface, so interfaces sit at `elevation(x, y) - depth`.
+  The model is no longer a stack of flat planes at hard-coded offsets.
+- **Real interpolation, exposed as an API.** Scattered station data is
+  interpolated per level (`linear`, `cubic`, `nearest` or thin-plate-spline
+  `rbf`) onto a shared grid, and each grid node's depth profile is
+  interpolated in log-depth space so you can query **any depth between the
+  measured levels**, not just the ones in the file.
+- **Full 3D volumes.** Resample the draped model to an arbitrary depth grid
+  (`model.volume(nz=40)`).
+- **Sensible bad-data handling.** NaN and non-positive values (negative
+  flags are common in raw field data) are excluded per level, without
+  deleting stations from the other levels — the original script shrank the
+  whole table layer by layer. Coverage is masked to the convex hull of the
+  stations (optionally with a maximum distance from the nearest station).
+- **Exports.** Long-form CSV/Excel tables and netCDF/xarray datasets of the
+  level model or the volume, ready for other software.
+- **Visualization.** 3D slice views with the ground surface, map views with
+  station locations and topography contours, vertical cross-sections that
+  follow the terrain, and 1D depth profiles.
+- **CLI and library.** Everything works from the terminal
+  (`geoelectricspy ...`) or from Python (`import geoelectricspy`).
+- **Tested.** 42 pytest tests cover interpolation exactness, topography
+  draping, depth interpolation, exports and the CLI.
 
 ## Installation
-To run this project, you will need to install the following Python libraries:
+
 ```bash
-pip install pandas numpy matplotlib scipy
+git clone https://github.com/aradfarahani/Geoelectricspy.git
+cd Geoelectricspy
+pip install -e .          # optional: pip install -e ".[netcdf,test]"
+```
+
+Requires Python >= 3.10. The `netcdf` extra adds xarray for netCDF export.
+
+## Quickstart (CLI)
+
+```bash
+# 1. A synthetic demo dataset (replace with your own survey file)
+geoelectricspy demo -o demo_data.xlsx --stations 60
+
+# 2. What is in the file?
+geoelectricspy info demo_data.xlsx
+
+# 3. Interpolate and export
+geoelectricspy interpolate demo_data.xlsx -o model.csv --shape 120,120
+geoelectricspy interpolate demo_data.xlsx -o volume.nc --shape 120,120 --nz 40
+
+# 4. Figures
+geoelectricspy plot demo_data.xlsx --kind slices --log -o slices.png
+geoelectricspy plot demo_data.xlsx --kind map --depth 46.4 --log -o map.png
+geoelectricspy plot demo_data.xlsx --kind section --section-x 5500 --log -o section.png
+```
+
+## Quickstart (Python)
+
+```python
+import geoelectricspy as ges
+
+stations = ges.load_stations("processed-data.xlsx")       # your data
+model = ges.LayerModel(stations, shape=(120, 120), method="cubic")
+
+level  = model.slice(46.4)        # resistivity at 46.4 m below surface
+volume = model.volume(nz=40)      # full 3D volume
+model.to_netcdf("model.nc")       # xarray/netCDF export
+
+fig, _ = ges.plot_slices(model, log=True)
+fig.savefig("slices.png", dpi=150, bbox_inches="tight")
+```
+
+## Data format
+
+One row per station. `X` and `Y` are horizontal coordinates, `Z` (optional)
+is the ground elevation, and each depth column holds the resistivity at that
+depth below the surface at that station:
+
+| name | X | Y | Z | 1m | 1.47m | ... | 464m |
+|------|---|---|---|----|-------|-----|------|
+| S01 | 231.2 | 101.5 | 950.1 | 63.2 | 58.1 | ... | 210.4 |
+
+- Depth columns are detected automatically from names like `10m`, `2.15m`
+  (the number is the depth in metres) and sorted by depth. Override with
+  `depth_columns=[...]` or `--depth-columns 1m,2.15m`.
+- Column names are configurable: `--x`, `--y`, `--elevation` (use
+  `--elevation none` for flat topography).
+- CSV, .xlsx and .xls input are supported.
+
+## Example figures
+
+Generated from the synthetic demo dataset (`examples/demo.py`):
+
+![3D slices under topography](examples/demo_slices.png)
+
+![Map at 46.4 m depth](examples/demo_map.png)
+
+![Cross-section following the terrain](examples/demo_section.png)
+
+> The demo dataset is **synthetic** — it is generated by
+> `geoelectricspy demo` only to try and test the package. Use your own
+> survey file for real results; the repository does not ship field data.
+
+## CLI reference
+
+```
+geoelectricspy demo -o FILE [--stations N] [--seed N]
+geoelectricspy info DATA [--x X --y Y --elevation Z] [--depth-columns a,b]
+geoelectricspy interpolate DATA -o OUT [--shape NX,NY] [--method METHOD]
+    [--radius R] [--no-clip] [--nz N]
+geoelectricspy plot DATA [--kind slices|map|section] [--depth D]
+    [--section-x X | --section-y Y] [--log] [--cmap NAME] [-o FIG] [--dpi N]
+```
+
+## Running the tests
+
+```bash
+pip install -e ".[test]"
+python -m pytest
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
+The original scripts and notebooks are kept in [`legacy/`](legacy/) for
+reference; the package in `geoelectricspy/` supersedes them.
+
+## Contact
+
+For questions or suggestions, open an issue on GitHub.

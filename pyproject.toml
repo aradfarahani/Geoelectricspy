@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "geoelectricspy"
+version = "1.0.0"
+description = "3D geoelectric data processing: topography-draped resistivity models, interpolation and visualization"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "Arad Farahani" }]
+keywords = ["geophysics", "geoelectric", "resistivity", "magnetotellurics", "interpolation", "3d visualization"]
+dependencies = [
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "scipy>=1.10",
+    "matplotlib>=3.7",
+    "openpyxl>=3.1",
+]
+
+[project.optional-dependencies]
+netcdf = ["xarray>=2023.1"]
+test = ["pytest>=7"]
+
+[project.scripts]
+geoelectricspy = "geoelectricspy.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["geoelectricspy*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

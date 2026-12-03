@@ -1,0 +1,97 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from geoelectricspy.cli import main
+from geoelectricspy.io import load_stations
+
+
+@pytest.fixture
+def demo_file(tmp_path):
+    path = tmp_path / "demo.xlsx"
+    assert main(["demo", "-o", str(path), "--stations", "25", "--seed", "3"]) == 0
+    return path
+
+
+def test_demo_creates_loadable_dataset(demo_file):
+    stations = load_stations(demo_file)
+    assert stations.n_stations == 25
+    assert len(stations.depth_columns) == 16
+    assert np.isclose(stations.depths[0], 1.0)
+    assert np.isclose(stations.depths[-1], 500.0)
+    assert stations.has_elevation
+    # bad-value flags are present, as in real field data
+    values = stations.values(stations.depth_columns[3])
+    assert (np.isnan(values) | (values <= 0)).any()
+
+
+def test_interpolate_to_csv(demo_file, tmp_path):
+    out = tmp_path / "model.csv"
+    code = main(
+        ["interpolate", str(demo_file), "-o", str(out), "--shape", "20,20"]
+    )
+    assert code == 0
+    frame = pd.read_csv(out)
+    assert list(frame.columns) == [
+        "x", "y", "depth_m", "elevation_m", "resistivity_ohm_m",
+    ]
+    assert len(frame) > 0
+    assert frame["resistivity_ohm_m"].notna().any()
+    # interface elevation is topography minus depth
+    assert (frame["elevation_m"] < frame["elevation_m"].max()).any()
+
+
+def test_interpolate_volume_to_netcdf(demo_file, tmp_path):
+    out = tmp_path / "volume.nc"
+    code = main(
+        ["interpolate", str(demo_file), "-o", str(out), "--shape", "15,15", "--nz", "12"]
+    )
+    assert code == 0
+    import xarray as xr
+
+    volume = xr.open_dataarray(out)
+    assert volume.dims == ("x", "y", "depth")
+    assert volume.shape == (15, 15, 12)
+
+
+def test_interpolate_unsupported_output(demo_file, tmp_path):
+    out = tmp_path / "model.txt"
+    assert main(["interpolate", str(demo_file), "-o", str(out)]) == 2
+
+
+def test_plot_map_saves_png(demo_file, tmp_path):
+    out = tmp_path / "map.png"
+    code = main(
+        ["plot", str(demo_file), "--kind", "map", "--depth", "46.4", "-o", str(out)]
+    )
+    assert code == 0
+    assert out.exists() and out.stat().st_size > 1000
+
+
+def test_plot_slices_saves_png(demo_file, tmp_path):
+    out = tmp_path / "slices.png"
+    code = main(["plot", str(demo_file), "--kind", "slices", "-o", str(out)])
+    assert code == 0
+    assert out.exists() and out.stat().st_size > 1000
+
+
+def test_plot_section_requires_position(demo_file, tmp_path):
+    code = main(["plot", str(demo_file), "--kind", "section", "-o", "x.png"])
+    assert code == 2
+
+
+def test_plot_map_requires_depth(demo_file, tmp_path):
+    code = main(["plot", str(demo_file), "--kind", "map", "-o", "x.png"])
+    assert code == 2
+
+
+def test_info_runs(demo_file, capsys):
+    assert main(["info", str(demo_file)]) == 0
+    output = capsys.readouterr().out
+    assert "stations:" in output
+    assert "depth levels:" in output
+
+
+def test_missing_file_reports_error(tmp_path):
+    missing = tmp_path / "nope.xlsx"
+    assert main(["info", str(missing)]) == 1
