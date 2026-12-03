@@ -1,5 +1,10 @@
 [
   {
+    "name": "Gomar apparent resistivity",
+    "file": "models/gomar.json",
+    "description": "Real VES survey, Gomar (Iran): apparent resistivity at AB/2 = 10 m, 32 soundings, UTM zone 39N coordinates. Kriged 44 x 36 grid from resistivity.nc."
+  },
+  {
     "name": "Synthetic demo basin",
     "file": "models/demo.json",
     "description": "Synthetic demo dataset: conductive basin over a resistive basement, with a mid-depth resistive body."

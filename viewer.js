@@ -41,6 +41,7 @@ function buildModel(d) {
   const nz = d.depth.length;
   $('depth-slider').max = Math.max(1, nz - 1);
   $('depth-slider').value = (nz - 1) * 0.3;
+  if (nz === 1) $('show-stack').checked = false; // single-level map: no stack
   $('controls').hidden = false;
 
   updateMeta();
@@ -79,6 +80,7 @@ function setScale() {
 // depth (m below surface) for slider position s in [0, n-1], linear between levels
 function depthAt(s) {
   const dz = state.data.depth, n = dz.length;
+  if (n === 1) return dz[0];
   const k = Math.min(n - 2, Math.floor(Number(s)));
   const f = Number(s) - k;
   return dz[k] + f * (dz[k + 1] - dz[k]);
@@ -112,9 +114,11 @@ function sliceLevel(k) {
 
 function stackDepths() {
   const dz = state.data.depth;
+  const span = dz[dz.length - 1] - dz[0];
+  if (span <= 0) return [dz[0]]; // single-level map: one slice only
   const out = [];
   for (let k = 0; k < N_STACK_SLICES; k++) {
-    out.push(dz[0] + (k / (N_STACK_SLICES - 1)) * (dz[dz.length - 1] - dz[0]));
+    out.push(dz[0] + (k / (N_STACK_SLICES - 1)) * span);
   }
   return out;
 }
@@ -123,6 +127,12 @@ function colorbar() {
   if (useLog()) {
     const ticks = [];
     for (let t = Math.ceil(state.lo); t <= Math.floor(state.hi); t++) ticks.push(t);
+    if (ticks.length < 2) {
+      ticks.length = 0;
+      for (let t = Math.ceil(state.lo * 2) / 2; t <= Math.floor(state.hi * 2) / 2 + 1e-9; t += 0.5) {
+        ticks.push(t);
+      }
+    }
     return {
       title: { text: 'Resistivity (Ohm-m)' },
       tickvals: ticks,
@@ -140,7 +150,7 @@ function surfaceTrace(name, z, surfacecolor, opts) {
   const Y = d.x.map(() => d.y.slice());
   return Object.assign({
     type: 'surface', x: X, y: Y, z: z, surfacecolor: surfacecolor,
-    colorscale: 'Turbo', cmin: state.lo, cmax: state.hi,
+    colorscale: 'Rainbow', cmin: state.lo, cmax: state.hi,
     hoverinfo: 'skip', name: name,
   }, opts);
 }
@@ -151,7 +161,17 @@ function traces() {
   const opacity = Number($('opacity-slider').value);
   const dzSpan = d.depth[d.depth.length - 1] - d.depth[0];
 
-  if ($('show-topo').checked) {
+  let topoMin = Infinity, topoMax = -Infinity;
+  for (const row of d.topography) {
+    for (const v of row) {
+      if (v === null) continue;
+      if (v > topoMax) topoMax = v;
+      if (v < topoMin) topoMin = v;
+    }
+  }
+  const topoFlat = !(topoMax > topoMin);
+
+  if ($('show-topo').checked && !topoFlat) {
     t.push(surfaceTrace('topography', d.topography, null, {
       colorscale: [[0, '#8f959c'], [1, '#8f959c']],
       showscale: false, opacity: 0.8,
@@ -208,11 +228,16 @@ function layout() {
   // normalize: plotly misrenders with very large aspectratio values
   const rx = xspan, ry = yspan, rz = zspan * exag;
   const scale = Math.max(rx, ry, rz);
+  // nearly flat models (single-level maps) look best from above
+  const flatMap = zspan / Math.max(xspan, yspan) < 0.15;
+  const eye = flatMap
+    ? { x: 0.35, y: -0.35, z: 1.4 }
+    : { x: 1.6, y: -1.5, z: 1.1 };
   return {
     margin: { l: 0, r: 0, t: 10, b: 0 },
     scene: {
       uirevision: 'model',
-      camera: { eye: { x: 1.6, y: -1.5, z: 1.1 } },
+      camera: { eye: eye },
       xaxis: { title: { text: 'X (m)' } },
       yaxis: { title: { text: 'Y (m)' } },
       zaxis: { title: { text: 'Elevation (m)' } },
