@@ -39,9 +39,6 @@
   <section id="meta"><p class="hint">no model loaded</p></section>
 
   <section id="controls" hidden>
-    <div class="row"><label for="depth-slider">Depth slice <span id="depth-label"></span></label></div>
-    <input type="range" id="depth-slider" min="0" max="1" step="0.01" value="0">
-
     <div class="row"><label for="exag-slider">Vertical exaggeration <span id="exag-label">3×</span></label></div>
     <input type="range" id="exag-slider" min="1" max="10" step="0.5" value="3">
 
@@ -50,8 +47,8 @@
 
     <div class="checks">
       <label><input type="checkbox" id="show-topo" checked> topography</label>
-      <label><input type="checkbox" id="show-slice" checked> depth slice</label>
       <label><input type="checkbox" id="show-solid" checked> solid volume (interpolated)</label>
+      <label><input type="checkbox" id="show-edges" checked> block edges</label>
       <label><input type="checkbox" id="show-stations"> stations</label>
       <label><input type="checkbox" id="log-scale" checked> log scale</label>
     </div>

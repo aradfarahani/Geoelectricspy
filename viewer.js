@@ -45,9 +45,8 @@ function buildModel(d) {
   state.stations = { x: xs, y: ys, z: zs };
 
   const nz = d.depth.length;
-  $('depth-slider').max = Math.max(1, nz - 1);
-  $('depth-slider').value = (nz - 1) * 0.3;
   $('show-solid').checked = nz !== 1; // single-level maps have no volume
+  $('show-edges').checked = nz !== 1;
   $('controls').hidden = false;
 
   updateMeta();
@@ -81,15 +80,6 @@ function setScale() {
   vals.sort((a, b) => a - b);
   state.lo = percentile(vals, 2);
   state.hi = percentile(vals, 98);
-}
-
-// depth (m below surface) for slider position s in [0, n-1], linear between levels
-function depthAt(s) {
-  const dz = state.data.depth, n = dz.length;
-  if (n === 1) return dz[0];
-  const k = Math.min(n - 2, Math.floor(Number(s)));
-  const f = Number(s) - k;
-  return dz[k] + f * (dz[k + 1] - dz[k]);
 }
 
 // interpolated field on the whole grid at any depth between the modeled levels
@@ -171,6 +161,118 @@ function surfaceTrace(name, z, surfacecolor, opts) {
   }, opts);
 }
 
+// closed loops along the boundary of the model extent (cells with any
+// modeled value), traced over the grid-cell corners
+function boundaryLoops() {
+  const d = state.data;
+  const topo = d.topography, nx = topo.length, ny = topo[0].length;
+  const f = state.logv;
+  const inside = (i, j) => {
+    if (i < 0 || i >= nx || j < 0 || j >= ny) return false;
+    const col = f[i][j];
+    for (let k = 0; k < col.length; k++) if (col[k] !== null) return true;
+    return false;
+  };
+  const neighbors = new Map();
+  const key = (i, j) => i + ',' + j;
+  const link = (a, b) => {
+    const ka = key(a[0], a[1]), kb = key(b[0], b[1]);
+    if (!neighbors.has(ka)) neighbors.set(ka, []);
+    if (!neighbors.has(kb)) neighbors.set(kb, []);
+    neighbors.get(ka).push(kb);
+    neighbors.get(kb).push(ka);
+  };
+  for (let i = 0; i < nx; i++) {
+    for (let j = 0; j < ny; j++) {
+      if (!inside(i, j)) continue;
+      if (!inside(i - 1, j)) link([i, j], [i, j + 1]);
+      if (!inside(i + 1, j)) link([i + 1, j], [i + 1, j + 1]);
+      if (!inside(i, j - 1)) link([i, j], [i + 1, j]);
+      if (!inside(i, j + 1)) link([i, j + 1], [i + 1, j + 1]);
+    }
+  }
+  const visited = new Set();
+  const eKey = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
+  const loops = [];
+  for (const [start, nbrs] of neighbors) {
+    for (const first of nbrs) {
+      const ek = eKey(start, first);
+      if (visited.has(ek)) continue;
+      const loop = [start];
+      let prev = start, cur = first;
+      visited.add(ek);
+      while (cur !== start) {
+        loop.push(cur);
+        const cands = neighbors.get(cur) || [];
+        let next = null;
+        for (const cand of cands) {
+          if (cand === prev) continue;
+          if (visited.has(eKey(cur, cand))) continue;
+          next = cand;
+          break;
+        }
+        if (!next) break;
+        visited.add(eKey(cur, next));
+        prev = cur;
+        cur = next;
+      }
+      if (loop.length > 2) loops.push(loop);
+    }
+  }
+  return loops;
+}
+
+// dark outline of the solid body: the extent loop at the top and bottom of
+// the volume plus vertical lines at every boundary corner
+function edgeTraces() {
+  const d = state.data;
+  const dz = d.depth;
+  const top0 = dz[0], bottom = dz[dz.length - 1];
+  const loops = boundaryLoops().map((loop) => {
+    const pts = loop.map((k) => {
+      let [i, j] = k.split(',').map(Number);
+      // corners on the far grid edge sit one cell past the arrays
+      i = Math.min(i, d.x.length - 1);
+      j = Math.min(j, d.y.length - 1);
+      const t = d.topography[i][j];
+      return { x: d.x[i], y: d.y[j], z: t === null ? 0 : t };
+    });
+    pts.push(pts[0]); // close the loop
+    return pts;
+  });
+  if (!loops.length) return [];
+  const line = { color: '#202124', width: 3 };
+  const outline = (getZ, name) => {
+    const xs = [], ys = [], zs = [];
+    for (const loop of loops) {
+      for (const p of loop) { xs.push(p.x); ys.push(p.y); zs.push(getZ(p)); }
+      xs.push(null); ys.push(null); zs.push(null);
+    }
+    return {
+      type: 'scatter3d', mode: 'lines', x: xs, y: ys, z: zs,
+      line: line, hoverinfo: 'skip', showlegend: false, name: name,
+    };
+  };
+  const traces = [
+    outline((p) => p.z - top0, 'top edge'),
+    outline((p) => p.z - bottom, 'bottom edge'),
+  ];
+  const vx = [], vy = [], vz = [];
+  for (const loop of loops) {
+    for (const p of loop) {
+      vx.push(p.x, p.x, null);
+      vy.push(p.y, p.y, null);
+      vz.push(p.z - top0, p.z - bottom, null);
+    }
+  }
+  traces.push({
+    type: 'scatter3d', mode: 'lines', x: vx, y: vy, z: vz,
+    line: { color: '#202124', width: 1.5 },
+    hoverinfo: 'skip', showlegend: false, name: 'side edges',
+  });
+  return traces;
+}
+
 function traces() {
   const d = state.data;
   const t = [];
@@ -193,32 +295,26 @@ function traces() {
     }));
   }
 
-  const depth = depthAt($('depth-slider').value);
-
   if ($('show-solid').checked) {
-    const depths = solidDepths();
-    // keep a cutaway band free around the highlight slice (one local spacing
-    // on each side) so the inside of the solid body stays readable
-    let i = 0;
-    while (i < depths.length - 1 && depths[i + 1] < depth) i++;
-    const gap = i < depths.length - 1
-      ? depths[i + 1] - depths[i]
-      : depths[i] - depths[i - 1];
-    const cut = 2 * gap; // one local spacing on each side of the highlight
-    for (const sd of depths) {
-      if (Math.abs(sd - depth) < cut) continue;
-      const slice = sliceAtDepth(sd);
-      const z = d.topography.map((row) => row.map((tv) => (tv === null ? null : tv - sd)));
-      t.push(surfaceTrace(`depth ${sd.toFixed(1)} m`, z, slice, {
-        showscale: false, opacity: Math.min(0.97, opacity),
+    const sds = solidDepths();
+    for (let k = 0; k < sds.length; k++) {
+      const slice = sliceAtDepth(sds[k]);
+      const z = d.topography.map((row) => row.map((tv) => (tv === null ? null : tv - sds[k])));
+      t.push(surfaceTrace(`depth ${sds[k].toFixed(1)} m`, z, slice, {
+        showscale: k === 0, colorbar: colorbar(), opacity: Math.min(0.97, opacity),
       }));
     }
   }
 
-  if ($('show-slice').checked) {
-    const slice = sliceAtDepth(depth);
-    const z = d.topography.map((row) => row.map((tv) => (tv === null ? null : tv - depth)));
-    t.push(surfaceTrace(`slice ${depth.toFixed(1)} m`, z, slice, {
+  if ($('show-edges').checked) {
+    for (const edge of edgeTraces()) t.push(edge);
+  }
+
+  // a single-level model is a map: draw its one slice
+  if (d.depth.length === 1) {
+    const slice = sliceAtDepth(d.depth[0]);
+    const z = d.topography.map((row) => row.map((tv) => (tv === null ? null : tv - d.depth[0])));
+    t.push(surfaceTrace(`map at ${d.depth[0].toFixed(1)} m`, z, slice, {
       showscale: true, colorbar: colorbar(), opacity: Math.min(1, opacity + 0.15),
     }));
   }
@@ -276,8 +372,6 @@ function render() {
 }
 
 function updateLabels() {
-  const depth = depthAt($('depth-slider').value);
-  $('depth-label').textContent = `${depth.toFixed(1)} m below surface`;
   $('exag-label').textContent = `${Number($('exag-slider').value)}×`;
   $('opacity-label').textContent = Number($('opacity-slider').value).toFixed(2);
 }
@@ -666,14 +760,14 @@ async function init() {
     state.pendingMap = null;
   });
 
-  for (const id of ['depth-slider', 'exag-slider', 'opacity-slider']) {
+  for (const id of ['exag-slider', 'opacity-slider']) {
     $(id).addEventListener('input', () => {
       updateLabels();
       clearTimeout(state.renderTimer);
       state.renderTimer = setTimeout(render, 40);
     });
   }
-  for (const id of ['show-topo', 'show-slice', 'show-solid', 'show-stations']) {
+  for (const id of ['show-topo', 'show-solid', 'show-edges', 'show-stations']) {
     $(id).addEventListener('change', render);
   }
   $('log-scale').addEventListener('change', () => { setScale(); updateLabels(); render(); });
