@@ -37,10 +37,11 @@ for use in other tools, and visualize them.
   follow the terrain, and 1D depth profiles. Default colormap is the classic
   rainbow.
 - **Interactive web viewer.** A static web app (`web/`) that shows the 3D
-  structure in the browser: a tomographic stack of draped depth slices, a
-  continuously interpolated highlight slice, the ground surface and the
-  stations. Other people can view your exported models online or load their
-  own `model.json` files.
+  structure in the browser: the volume between the levels is interpolated
+  and rendered as a **solid 3D body** draped on the topography, with a
+  cutaway slice at any depth, the ground surface and the stations. Other
+  people can view your exported models online or load their own
+  `model.json` files.
 - **CLI and library.** Everything works from the terminal
   (`geoelectricspy ...`) or from Python (`import geoelectricspy`).
 - **Tested.** 58 pytest tests cover interpolation exactness, topography
@@ -128,9 +129,11 @@ Generated from the synthetic demo dataset (`examples/demo.py`):
 ## Interactive web viewer
 
 `web/` contains a static web app that displays 3D resistivity structures
-in the browser: a **tomographic stack of draped depth slices** under the
-topography, a depth slider that interpolates continuously between the
-modeled levels, the ground surface, and the station positions.
+in the browser: the space between the measured levels is interpolated and
+shown as a **solid 3D body** draped under the topography, a depth slider
+cuts through the solid at any depth (interpolating continuously between
+the modeled levels), and the ground surface and station positions are
+overlaid.
 
 ![Web viewer](web/preview.png)
 
