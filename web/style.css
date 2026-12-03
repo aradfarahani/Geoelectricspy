@@ -50,14 +50,24 @@ select {
 input[type="range"] { accent-color: var(--accent); }
 
 .upload {
-  display: inline-block;
+  display: block;
   text-align: center;
-  border: 1px dashed #4a4e57;
+  border: 1px solid #3a3d45;
+  background: #26282e;
   border-radius: 8px;
   padding: 10px;
   color: var(--accent);
   cursor: pointer;
+  font-size: 0.85rem;
 }
+.upload:hover { border-color: var(--accent); }
+.upload.primary {
+  background: var(--accent);
+  border: none;
+  color: #101114;
+  font-weight: 600;
+}
+.upload.primary:hover { background: #81d4fa; }
 .upload input { display: none; }
 
 .row label { display: flex; justify-content: space-between; }
